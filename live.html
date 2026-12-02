@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>실시간 데이터 현황 대시보드</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#08111f;--panel:#101d30;--panel2:#14243a;--line:#263951;--txt:#e8f0fb;--muted:#91a4bd;--blue:#56a8ff;--cyan:#4dd6cf;--green:#5bd69b;--orange:#ffb454;--red:#ff6b78}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0%,#142b48 0,transparent 38%),var(--bg);color:var(--txt);font-family:Inter,Pretendard,"Noto Sans KR",system-ui,sans-serif}
+.wrap{max-width:1600px;margin:auto;padding:28px}.top{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
+.eyebrow{color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:.16em}.title{font-size:clamp(24px,3vw,36px);font-weight:800;margin:7px 0}.sub{color:var(--muted);font-size:13px}
+.actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.pill,.btn,select,input{border:1px solid var(--line);background:var(--panel2);color:var(--txt);border-radius:10px;padding:10px 13px;font-size:13px}.btn{cursor:pointer;font-weight:700}.btn:hover{border-color:var(--blue)}.live{display:flex;align-items:center;gap:8px;color:var(--green);font-size:12px;font-weight:800}.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
+.status{padding:12px 15px;background:#10253a;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:12px;margin-bottom:18px}.status.error{color:#ff9ca5;border-color:#713944}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:16px}.card,.panel{background:linear-gradient(145deg,rgba(20,36,58,.98),rgba(13,26,43,.98));border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 30px #0002}.card{padding:18px;min-height:118px}.klabel{font-size:12px;color:var(--muted);margin-bottom:12px}.kvalue{font-size:clamp(22px,2.5vw,31px);font-weight:800;letter-spacing:-.04em;overflow-wrap:anywhere}.kfoot{font-size:11px;color:var(--cyan);margin-top:8px}
+.charts{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin-bottom:16px}.panel{padding:18px;min-width:0}.panelhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:15px}.panel h2{font-size:15px;margin:0}.hint{font-size:11px;color:var(--muted)}.canvasbox{height:300px;position:relative}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.tools input{min-width:210px;flex:1}.tablewrap{overflow:auto;max-height:440px;border:1px solid var(--line);border-radius:10px}table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}th,td{padding:11px 13px;text-align:left;border-bottom:1px solid #263951}th{position:sticky;top:0;background:#1a2c44;color:#b8cbe2;z-index:1}td{color:#dce7f5}tr:hover td{background:#ffffff08}.empty{padding:40px;text-align:center;color:var(--muted)}
+.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:11px;padding:18px 2px}
+@media(max-width:950px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.charts{grid-template-columns:1fr}}
+@media(max-width:540px){.wrap{padding:16px}.grid{gap:9px}.card{padding:13px;min-height:105px}.panel{padding:13px}.canvasbox{height:250px}.title{font-size:24px}}
+</style></head>
+<body><main class="wrap">
+<header class="top"><div><div class="eyebrow">LIVE DATA MONITORING</div><div class="title">실시간 현황 대시보드</div><div class="sub">Google Sheets 공개 CSV 연동 · 30초 자동 갱신</div></div>
+<div class="actions"><span class="live"><i class="dot"></i> LIVE</span><span class="pill" id="clock">연결 준비 중</span><button class="btn" id="refresh">↻ 지금 갱신</button></div></header>
+<div id="status" class="status">데이터 소스에 연결하고 있습니다…</div>
+<section class="grid" id="kpis">
+<div class="card"><div class="klabel">전체 데이터 건수</div><div class="kvalue" id="k0">—</div><div class="kfoot">현재 조회 데이터</div></div>
+<div class="card"><div class="klabel">수치형 항목 합계</div><div class="kvalue" id="k1">—</div><div class="kfoot" id="k1f">첫 번째 수치형 열 기준</div></div>
+<div class="card"><div class="klabel">수치형 항목 평균</div><div class="kvalue" id="k2">—</div><div class="kfoot" id="k2f">첫 번째 수치형 열 기준</div></div>
+<div class="card"><div class="klabel">마지막 갱신</div><div class="kvalue" id="k3" style="font-size:22px">—</div><div class="kfoot">30초 주기 자동 새로고침</div></div>
+</section>
+<section class="charts"><div class="panel"><div class="panelhead"><h2 id="trendTitle">데이터 추이</h2><span class="hint">자동 열 분석</span></div><div class="canvasbox"><canvas id="trend"></canvas></div></div>
+<div class="panel"><div class="panelhead"><h2 id="distTitle">항목별 분포</h2><span class="hint">상위 10개</span></div><div class="canvasbox"><canvas id="dist"></canvas></div></div></section>
+<section class="panel"><div class="panelhead"><h2>원본 데이터</h2><span class="hint" id="countLabel">0건</span></div>
+<div class="tools"><input id="search" placeholder="전체 열에서 검색…"><select id="columnFilter"><option value="">전체 항목</option></select><button class="btn" id="clear">초기화</button></div>
+<div class="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"><tr><td class="empty">데이터를 불러오는 중입니다.</td></tr></tbody></table></div></section>
+<footer class="foot"><span>데이터 원본: Google Sheets 공개 CSV</span><span>자동 갱신: 30초 · 화면이 열려 있는 동안 동작</span></footer>
+</main>
+<script>
+const CSV_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vQAGvKERwAkEk4RDjRn6SksS9LF84CcR6_PJIqOAlON49onHz77TF13HyIYprnsBhxWAjs3oEcI_MuJ/pub?output=csv";
+let rows=[],headers=[],trendChart=null,distChart=null,lastUpdated=null,refreshTimer=null;
+const $=id=>document.getElementById(id);
+const fmt=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:2});
+function parseNum(v){if(v===null||v===undefined)return NaN;let s=String(v).trim().replace(/,/g,'').replace(/[₩원%]/g,'').replace(/\s/g,'');if(!s||s==='-'||s==='—')return NaN;const n=Number(s);return Number.isFinite(n)?n:NaN}
+function isDateCol(h){return /날짜|일자|시간|일시|date|time|month|year/i.test(h)}
+function dateScore(vals){return vals.slice(0,30).filter(v=>!isNaN(Date.parse(v))&&!Number.isNaN(Date.parse(v))).length}
+function numCols(){return headers.filter(h=>{const vals=rows.slice(0,Math.min(rows.length,60)).map(r=>parseNum(r[h]));return vals.filter(Number.isFinite).length>=Math.max(2,vals.length*.55)})}
+function chooseDate(){return headers.find(h=>isDateCol(h)&&dateScore(rows.map(r=>r[h]))>=Math.min(2,rows.length))||headers.find(h=>dateScore(rows.map(r=>r[h]))>=Math.min(2,rows.length))}
+function setStatus(msg,error=false){$('status').textContent=msg;$('status').classList.toggle('error',error)}
+async function loadData(){
+ $('refresh').disabled=true;setStatus('CSV 데이터를 가져오는 중…');
+ try{
+  const res=await fetch(CSV_URL+'&_='+Date.now(),{cache:'no-store'});
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const csv=await res.text();
+  if(!csv.trim()||csv.trim().startsWith('<!DOCTYPE'))throw new Error('CSV 응답이 아닙니다. 공개 게시 설정을 확인하세요.');
+  const parsed=Papa.parse(csv,{header:true,skipEmptyLines:true,dynamicTyping:false});
+  if(parsed.errors.length&&parsed.data.length===0)throw new Error('CSV 형식을 읽지 못했습니다.');
+  headers=(parsed.meta.fields||[]).map(x=>x.trim()).filter(Boolean);
+  rows=parsed.data.map(r=>{const o={};headers.forEach(h=>o[h]=r[h]??'');return o}).filter(r=>headers.some(h=>String(r[h]).trim()!==''));
+  if(!headers.length||!rows.length)throw new Error('표시할 데이터가 없습니다.');
+  lastUpdated=new Date();render();setStatus(`정상 연결 · ${rows.length.toLocaleString('ko-KR')}건 · ${headers.length}개 열 · 다음 자동 갱신까지 30초`);
+ }catch(e){setStatus('데이터 갱신 실패: '+e.message+' · 브라우저에서 CSV 주소가 공개되어 있고 CORS 접근이 허용되는지 확인하세요.',true)}
+ finally{$('refresh').disabled=false;$('clock').textContent=new Date().toLocaleTimeString('ko-KR')}
+}
+function render(){
+ const nums=numCols(),metric=nums[0],dateCol=chooseDate(),cat=headers.find(h=>h!==metric&&h!==dateCol&&!nums.includes(h))||headers.find(h=>h!==metric&&h!==dateCol);
+ $('k0').textContent=fmt(rows.length);
+ if(metric){const a=rows.map(r=>parseNum(r[metric])).filter(Number.isFinite),sum=a.reduce((x,y)=>x+y,0);$('k1').textContent=fmt(sum);$('k2').textContent=fmt(a.length?sum/a.length:0);$('k1f').textContent=metric+' 합계';$('k2f').textContent=metric+' 평균'}
+ else{$('k1').textContent='—';$('k2').textContent='—';$('k1f').textContent='수치형 열 없음';$('k2f').textContent='수치형 열 없음'}
+ $('k3').textContent=lastUpdated?lastUpdated.toLocaleTimeString('ko-KR'):'—';
+ renderCharts(metric,dateCol,cat);renderTable();
+ const sel=$('columnFilter'),old=sel.value;sel.innerHTML='<option value="">전체 항목</option>'+headers.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join('');if(headers.includes(old))sel.value=old;
+}
+function renderCharts(metric,dateCol,cat){
+ if(trendChart)trendChart.destroy();if(distChart)distChart.destroy();
+ const points=metric?rows.map((r,i)=>({x:dateCol?(r[dateCol]||i+1):String(i+1),y:parseNum(r[metric])})).filter(p=>Number.isFinite(p.y)):[];
+ $('trendTitle').textContent=metric?(metric+' 추이'):'데이터 추이';
+ trendChart=new Chart($('trend'),{type:'line',data:{labels:points.map(p=>p.x),datasets:[{label:metric||'데이터',data:points.map(p=>p.y),borderColor:'#56a8ff',backgroundColor:'#56a8ff22',fill:true,tension:.28,pointRadius:points.length>80?0:2,borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#c8d7e9'}}},scales:{x:{ticks:{color:'#91a4bd',maxTicksLimit:8},grid:{color:'#263951'}},y:{ticks:{color:'#91a4bd'},grid:{color:'#263951'}}}}});
+ const counts={};if(cat)rows.forEach(r=>{const k=String(r[cat]||'(빈 값)');counts[k]=(counts[k]||0)+1});
+ const top=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,10);
+ $('distTitle').textContent=cat?(cat+'별 데이터 건수'):'항목별 분포';
+ distChart=new Chart($('dist'),{type:'doughnut',data:{labels:top.map(x=>x[0]),datasets:[{data:top.map(x=>x[1]),backgroundColor:['#56a8ff','#4dd6cf','#5bd69b','#ffb454','#b69cff','#ff6b78','#68c6e8','#9baec8','#e7d36d','#7b91ff'],borderColor:'#14243a',borderWidth:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#c8d7e9',boxWidth:10,padding:12}}}}});
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderTable(){
+ const q=$('search').value.trim().toLowerCase(),col=$('columnFilter').value;
+ const filtered=rows.filter(r=>(!col||String(r[col]??'').trim()!=='')&&headers.some(h=>!q||String(r[h]??'').toLowerCase().includes(q)));
+ $('countLabel').textContent=filtered.length.toLocaleString('ko-KR')+'건 / 전체 '+rows.length.toLocaleString('ko-KR')+'건';
+ $('thead').innerHTML='<tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr>';
+ $('tbody').innerHTML=filtered.slice(0,500).map(r=>'<tr>'+headers.map(h=>'<td>'+esc(r[h]??'')+'</td>').join('')+'</tr>').join('')||'<tr><td class="empty" colspan="'+headers.length+'">검색 결과가 없습니다.</td></tr>';
+ if(filtered.length>500)$('countLabel').textContent+=' · 화면에는 상위 500건 표시';
+}
+$('refresh').addEventListener('click',loadData);$('search').addEventListener('input',renderTable);$('columnFilter').addEventListener('change',renderTable);$('clear').addEventListener('click',()=>{$('search').value='';$('columnFilter').value='';renderTable()});
+loadData();refreshTimer=setInterval(loadData,30000);setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString('ko-KR'),1000);
+</script></body></html>
